@@ -128,7 +128,8 @@ export function stepRotationPaper({ previous, signals, lastPx, sentiment = null,
     const px = acc.asset ? lastPx[acc.asset] : 1;
     const eq = acc.asset ? (px > 0 ? acc.cashUsd + acc.units * px : null) : acc.cashUsd;
     if (eq != null) acc.peakUsd = Math.max(acc.peakUsd, eq);
-    accounts[p] = { holding: acc.asset || 'CASH', equityUsd: eq == null ? null : r2(eq), retPct: eq == null ? null : r2(100 * (eq / (acc.startUsd ?? s.startUsd) - 1)),
+    // since/startUsd: accounts that joined later compare with HOLD from their own join date.
+    accounts[p] = { since: acc.joinedAt ?? s.startedAt, startUsd: acc.startUsd ?? s.startUsd, holding: acc.asset || 'CASH', equityUsd: eq == null ? null : r2(eq), retPct: eq == null ? null : r2(100 * (eq / (acc.startUsd ?? s.startUsd) - 1)),
       ddPct: eq == null ? null : r2(100 * (1 - eq / acc.peakUsd)), extraVsHoldUsd: eq != null && holdEq ? r2(eq - holdEq) : null,
       extraVsHoldPct: eq != null && holdEq ? r2(100 * (eq / holdEq - 1)) : null, trades: acc.trades.length,
       decisions: scoreDecisions(acc.decisions), ...(p === 'BTC_TREND_GUARD' ? { euphoric: Boolean(acc.euphoric), joinedAt: acc.joinedAt } : {}), ...actions[p] };

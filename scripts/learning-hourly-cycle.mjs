@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { validateShadowRuntimeConfig } from '../src/learning/runtime-config.mjs';
 import { createLearningStore } from '../src/learning/storage.mjs';
 import { assessNodeRuntimeSecurity } from '../src/learning/node-runtime-security.mjs';
+import { publishStatus } from '../src/learning/status-publish-v01.mjs';
 
 const config = validateShadowRuntimeConfig(process.env);
 if (!config.ready_for_shadow) {
@@ -430,7 +431,7 @@ console.log(JSON.stringify({
 const parseLine = (x, prefix) => { try { return x?.summary ? JSON.parse(x.summary.slice(prefix.length)) : null; } catch { return null; } };
 const led = parseLine(trendLedgerV07, 'SHADOW_TREND_LEDGER_V07=');
 const exe = parseLine(executorDryRun, 'SHADOW_EXECUTOR=');
-console.log('SHADOW_DECISION_SUMMARY=' + JSON.stringify({
+const decisionSummary = ({
   at: cycleCompleted.toISOString(), lean: LEAN, cycle: cycleStatus,
   durationS: Math.round((Date.now() - cycleStarted.getTime()) / 1000),
   postures: led?.postures?.map(p => `${p.asset}:${p.posture}:${p.distancePct ?? 'na'}%`) || null,
@@ -438,8 +439,12 @@ console.log('SHADOW_DECISION_SUMMARY=' + JSON.stringify({
   executor: exe ? { action: exe.action, why: exe.why, wouldSend: exe.wouldSend, mandateUsd: exe.mandate?.valueUsd ?? null, hold: exe.hold ?? null, quoteDevPct: exe.quoteCheck ? Object.fromEntries(Object.entries(exe.quoteCheck).map(([a, v]) => [a, v.devPct])) : null, mandateDdPct: exe.mandate?.drawdownPct ?? null, capUsd: exe.mandate?.capUsd ?? null, sleeves: exe.sleeves, stopped: exe.stopped, dataErrors: exe.dataErrors, unvalued: exe.unvaluedCurrencies, rehearsal: exe.rehearsal ? { journaled: exe.rehearsal.journaled, duplicates: exe.rehearsal.duplicates, errors: exe.rehearsal.errors, payloads: exe.rehearsal.payloads } : null } : (executorDryRun ? { ok: false, error: (String(executorDryRun.stderr_tail || '').match(/^\s*(?:Uncaught )?\w*Error: .*$/m)?.[0]?.trim().slice(0, 200) ?? null), stderr: executorDryRun.stderr_tail?.slice(-300) } : null),
   unusual: (() => { const u = parseLine(unusualMoves, 'SHADOW_UNUSUAL='); return u ? { extreme: u.flagged, watch: u.watch || [], errors: u.errors?.length || 0 } : null; })(),
   rotation: (() => { const r = parseLine(rotationPaper, 'SHADOW_ROTATION='); return r ? { since: r.startedAt, startUsd: r.startUsd, holdUsd: r.holdMandateUsd,
-    accounts: Object.fromEntries(Object.entries(r.accounts || {}).map(([k, v]) => [k, { holding: v.holding, equityUsd: v.equityUsd, extraVsHoldUsd: v.extraVsHoldUsd, extraVsHoldPct: v.extraVsHoldPct, action: v.action, why: v.why, decisions: v.decisions ? `${v.decisions.hits}/${v.decisions.graded} graded, ${v.decisions.total} total` : null }])),
+    accounts: Object.fromEntries(Object.entries(r.accounts || {}).map(([k, v]) => [k, { since: v.since ?? null, holding: v.holding, equityUsd: v.equityUsd, extraVsHoldUsd: v.extraVsHoldUsd, extraVsHoldPct: v.extraVsHoldPct, action: v.action, why: v.why, decisions: v.decisions ? `${v.decisions.hits}/${v.decisions.graded} graded, ${v.decisions.total} total` : null }])),
     fearGreed: r.fearGreed?.value ?? null, leaders: (r.signals || []).filter(x => x.posture === 'RISK_ON').map(x => `${x.asset}:${x.mom90Pct}%`), errors: r.dataErrors?.length || 0 } : (rotationPaper ? { ok: false, stderr: rotationPaper.stderr_tail?.slice(-200) } : null); })(),
   realOrders: 0, executionEnabled: false
-}));
+});
+console.log('SHADOW_DECISION_SUMMARY=' + JSON.stringify(decisionSummary));
+// Cloud status feed (private repo). Informational: never changes ok/exit code.
+const statusFeed = await publishStatus({ summary: decisionSummary });
+console.log('SHADOW_STATUS_FEED=' + JSON.stringify(statusFeed));
 if (!ok) process.exitCode = 1;
