@@ -129,6 +129,15 @@ jobs:
       - name: Shadow paper competition (rotation vs BTC trend) self-test
         run: npm run learning:rotation:selftest
 
+      - name: Shadow failure drills (Bitso down, corrupt price, double run, stop, revoked key, kill switch)
+        run: npm run learning:drills
+
+      - name: Shadow live runner guard + execution fidelity (C6) self-test
+        run: npm run learning:guard-fidelity:selftest
+
+      - name: Shadow cloud status feed self-test
+        run: npm run learning:status:selftest
+
   postgres-integration:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -198,6 +207,9 @@ jobs:
 
       - name: Runtime health check
         run: npm run learning:health
+
+      - name: Shadow failure drills on Postgres (lock, journal, DB down)
+        run: npm run learning:drills:db
 
       - name: Shadow go-live readiness gate
         run: npm run learning:readiness

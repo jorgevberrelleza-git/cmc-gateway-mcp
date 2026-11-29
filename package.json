@@ -93,7 +93,11 @@
     "learning:unusual:selftest": "node scripts/learning-unusual-moves-selftest.mjs",
     "learning:trade-client:selftest": "SHADOW_TEST_MODE=1 node scripts/learning-bitso-trade-client-selftest.mjs",
     "learning:order-journal:selftest": "node scripts/learning-order-journal-selftest.mjs",
-    "learning:reconcile:selftest": "node scripts/learning-fill-reconciliation-selftest.mjs"
+    "learning:reconcile:selftest": "node scripts/learning-fill-reconciliation-selftest.mjs",
+    "learning:drills": "SHADOW_TEST_MODE=1 node scripts/learning-failure-drills.mjs",
+    "learning:drills:db": "node scripts/learning-failure-drills-db.mjs",
+    "learning:guard-fidelity:selftest": "node scripts/learning-guard-fidelity-selftest.mjs",
+    "learning:status:selftest": "node scripts/learning-status-publish-selftest.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.0.0",
