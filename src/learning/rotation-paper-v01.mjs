@@ -7,6 +7,9 @@
 //                 go to cash when the Crypto Fear & Greed index is >= 75 and re-enter only
 //                 once it drops below 70 (hysteresis). Hypothesis from PR #44, tested forward.
 //   BTC_FAST_EXIT (joined 2026-11-26) - BTC only while above BOTH its SMA200 and SMA50, else cash.
+//   BTC_FAST_HALF (joined 2026-12-02) - FAST_EXIT timing with 50% sizing. Promotion criteria declared
+//     before its backtest (PR #50 branch): worst DD <= 40% in 3 windows and beats HALF in >= 2 of 3.
+//     Result: +107.5%/DD 28.8% (2018-20), +71.6%/15.7% (2021-24), +3.7%/10% (2025-26) -> passed 3 of 3.
 //   BTC_TREND_HALF (joined 2026-11-26) - BTC_TREND with 50% of the account; the rest stays in cash.
 //                 Both pre-declared and backtested on 2018-20, 2021-24 and 2025-26 (PR #48).
 // Both chosen by the 2026-11-24 walk-forward backtest (PR #42). Fills at the
@@ -16,8 +19,19 @@ import { trendPosture } from './trend-filter-v07.mjs';
 
 export const ROTATION_VERSION = 'shadow_rotation_paper_v0.1';
 export const ROTATION_UNIVERSE = Object.freeze(['BTC', 'ETH', 'SOL', 'XRP', 'ADA', 'AAVE']);
-export const ROTATION_POLICIES = Object.freeze(['ROTATE_TOP1', 'BTC_TREND', 'BTC_TREND_GUARD', 'BTC_FAST_EXIT', 'BTC_TREND_HALF']);
-const FRACTION = Object.freeze({ BTC_TREND_HALF: 0.5 });
+export const ROTATION_POLICIES = Object.freeze(['ROTATE_TOP1', 'BTC_TREND', 'BTC_TREND_GUARD', 'BTC_FAST_EXIT', 'BTC_TREND_HALF', 'BTC_FAST_HALF']);
+// Retired 2026-12-02 at the owner's request ("drop rules that add nothing"). Their state is kept
+// frozen (no more steps, no new decisions) and reported under report.retired.
+//  - ROTATE_TOP1: failed the 2018-20 backcast (-64.4% vs HOLD +163.8%) and its historical
+//    decisions destroyed value (-6.6% average edge). Evidence says it is worse than doing nothing.
+//  - BTC_TREND: dominated in all 3 windows by BTC_FAST_EXIT (higher return, lower drawdown),
+//    and BTC_TREND_GUARD is the same rule plus the euphoria brake, so it adds no information.
+export const RETIRED_POLICIES = Object.freeze({
+  ROTATE_TOP1: Object.freeze({ at: '2026-12-02', why: 'failed_backcast_and_negative_decision_edge' }),
+  BTC_TREND: Object.freeze({ at: '2026-12-02', why: 'dominated_by_fast_exit_and_duplicated_by_guard' })
+});
+export const ACTIVE_POLICIES = Object.freeze(ROTATION_POLICIES.filter(p => !RETIRED_POLICIES[p]));
+const FRACTION = Object.freeze({ BTC_TREND_HALF: 0.5, BTC_FAST_HALF: 0.5 });
 export const EUPHORIA = Object.freeze({ exitAt: 75, reenterBelow: 70, maxAgeHours: 60 });
 export const ROTATION_PARAMS = Object.freeze({ costPerSide: 0.0042, momentumDays: 90, maxCloseAgeHours: 50 });
 const DAY = 86_400_000;
@@ -47,7 +61,8 @@ export function scoreDecisions(list = []) {
 }
 const isMonday = day => new Date(day + 'T00:00:00Z').getUTCDay() === 1;
 
-export function stepRotationPaper({ previous, signals, lastPx, sentiment = null, holdMandate = { BTC: 0.01249, ADA: 12000 }, now = new Date() }) {
+export function stepRotationPaper({ previous, signals, lastPx, sentiment = null, holdMandate = { BTC: 0.01249, ADA: 12000 }, now = new Date(), retiredPolicies = RETIRED_POLICIES }) {
+  const active = ROTATION_POLICIES.filter(p => !retiredPolicies[p]);
   const cost = ROTATION_PARAMS.costPerSide, errors = [];
   const sig = Object.fromEntries(signals.map(s => [s.asset, s]));
   const holdValue = () => { let v = 0; for (const [a, u] of Object.entries(holdMandate)) { if (!(lastPx[a] > 0)) return null; v += u * lastPx[a]; } return v; };
@@ -56,11 +71,11 @@ export function stepRotationPaper({ previous, signals, lastPx, sentiment = null,
     const hv = holdValue();
     if (!(hv > 0)) return { state: null, report: { version: ROTATION_VERSION, at: now.toISOString(), action: 'WAIT', why: 'no_prices_to_start', realOrders: 0 } };
     s = { version: ROTATION_VERSION, startedAt: now.toISOString(), startUsd: r2(hv), holdStartUsd: hv,
-      accounts: Object.fromEntries(ROTATION_POLICIES.map(p => [p, { cashUsd: r2(hv), asset: null, units: 0, lastDecisionDay: null, peakUsd: r2(hv), trades: [] }])) };
+      accounts: Object.fromEntries(active.map(p => [p, { cashUsd: r2(hv), asset: null, units: 0, lastDecisionDay: null, peakUsd: r2(hv), trades: [] }])) };
   }
   // Accounts that join after the competition started begin with the HOLD value at join time,
   // so their extra vs HOLD starts at 0 (same HOLD series as the others).
-  for (const p of ROTATION_POLICIES) {
+  for (const p of active) {
     if (s.accounts[p]) continue;
     const hv0 = holdValue(); if (!(hv0 > 0)) continue;
     const eq0 = r2(s.startUsd * hv0 / s.holdStartUsd);
@@ -72,7 +87,7 @@ export function stepRotationPaper({ previous, signals, lastPx, sentiment = null,
   const lastDay = signals.map(x => x.lastCloseDay).filter(Boolean).sort().pop() || null;
   const fresh = lastDay && (+now - (Date.parse(lastDay) + DAY)) / 3_600_000 <= ROTATION_PARAMS.maxCloseAgeHours;
   const actions = {};
-  for (const p of ROTATION_POLICIES) {
+  for (const p of active) {
     const acc = s.accounts[p]; let action = 'NO_CHANGE', why = null;
     if (!acc) { actions[p] = { action: 'WAIT', why: 'no_prices_to_join' }; continue; }
     const daily = p !== 'ROTATE_TOP1';
@@ -80,7 +95,7 @@ export function stepRotationPaper({ previous, signals, lastPx, sentiment = null,
     if (!fresh) { action = 'HOLD'; why = 'stale_or_missing_candles'; }
     else if (due) {
       let target = p === 'ROTATE_TOP1' ? pickTop1(signals) : (sig.BTC?.posture === 'RISK_ON' ? 'BTC' : null);
-      if (p === 'BTC_FAST_EXIT' && sig.BTC?.above50 !== true) target = null;
+      if ((p === 'BTC_FAST_EXIT' || p === 'BTC_FAST_HALF') && sig.BTC?.above50 !== true) target = null;
       if (p === 'BTC_TREND_GUARD' && fgFresh) {
         if (fg >= EUPHORIA.exitAt) acc.euphoric = true; else if (fg < EUPHORIA.reenterBelow) acc.euphoric = false;
         if (acc.euphoric) target = null;
@@ -88,7 +103,7 @@ export function stepRotationPaper({ previous, signals, lastPx, sentiment = null,
       // Fail closed: rotation needs the WHOLE universe (a missing leader must not cause a wrong switch);
       // the guarded account needs a fresh sentiment reading.
       const abstain = p === 'ROTATE_TOP1' ? (signals.length < ROTATION_UNIVERSE.length || signals.some(x => x.posture === 'ABSTAIN'))
-        : sig.BTC?.posture === 'ABSTAIN' || (p === 'BTC_TREND_GUARD' && !fgFresh) || (p === 'BTC_FAST_EXIT' && sig.BTC?.above50 == null);
+        : sig.BTC?.posture === 'ABSTAIN' || (p === 'BTC_TREND_GUARD' && !fgFresh) || ((p === 'BTC_FAST_EXIT' || p === 'BTC_FAST_HALF') && sig.BTC?.above50 == null);
       if (abstain) { action = 'HOLD'; why = p === 'BTC_TREND_GUARD' && !fgFresh ? 'sentiment_unavailable' : 'abstain_signal'; }
       else if (target !== acc.asset) {
         const sellPx = acc.asset ? lastPx[acc.asset] : null, buyPx = target ? lastPx[target] : null;
@@ -110,7 +125,7 @@ export function stepRotationPaper({ previous, signals, lastPx, sentiment = null,
     actions[p] = { action, why };
   }
   // Grade decisions that are at least 30 days old: hit = the switch beat staying put, after costs.
-  for (const p of ROTATION_POLICIES) {
+  for (const p of active) {
     for (const d of s.accounts[p]?.decisions || []) {
       if (d.result || +now - Date.parse(d.at) < GRADE_DAYS * DAY) continue;
       const rTo = d.to ? (lastPx[d.to] > 0 ? lastPx[d.to] / d.pxTo - 1 : null) : 0;
@@ -123,7 +138,7 @@ export function stepRotationPaper({ previous, signals, lastPx, sentiment = null,
   const hv = holdValue();
   const holdEq = hv > 0 ? s.startUsd * hv / s.holdStartUsd : null;
   const accounts = {};
-  for (const p of ROTATION_POLICIES) {
+  for (const p of active) {
     const acc = s.accounts[p]; if (!acc) continue;
     const px = acc.asset ? lastPx[acc.asset] : 1;
     const eq = acc.asset ? (px > 0 ? acc.cashUsd + acc.units * px : null) : acc.cashUsd;
@@ -134,8 +149,16 @@ export function stepRotationPaper({ previous, signals, lastPx, sentiment = null,
       extraVsHoldPct: eq != null && holdEq ? r2(100 * (eq / holdEq - 1)) : null, trades: acc.trades.length,
       decisions: scoreDecisions(acc.decisions), ...(p === 'BTC_TREND_GUARD' ? { euphoric: Boolean(acc.euphoric), joinedAt: acc.joinedAt } : {}), ...actions[p] };
   }
+  // Retired accounts: frozen at their last state (they were all in cash when retired), marked once.
+  const retired = {};
+  for (const [p, meta] of Object.entries(retiredPolicies)) {
+    const acc = s.accounts[p]; if (!acc) continue;
+    acc.retired ||= { ...meta, frozenAt: now.toISOString() };
+    const eq = acc.asset ? (lastPx[acc.asset] > 0 ? acc.cashUsd + acc.units * lastPx[acc.asset] : null) : acc.cashUsd;
+    retired[p] = { ...acc.retired, holding: acc.asset || 'CASH', equityUsd: eq == null ? null : r2(eq), decisions: scoreDecisions(acc.decisions) };
+  }
   return { state: s, report: { version: ROTATION_VERSION, at: now.toISOString(), startedAt: s.startedAt, startUsd: s.startUsd, lastCloseDay: lastDay,
-    holdMandateUsd: holdEq == null ? null : r2(holdEq), accounts, fearGreed: fgFresh ? { value: fg, day: sentiment.day } : null,
+    holdMandateUsd: holdEq == null ? null : r2(holdEq), accounts, retired, fearGreed: fgFresh ? { value: fg, day: sentiment.day } : null,
     signals: signals.map(x => ({ asset: x.asset, posture: x.posture, distancePct: x.distancePct, mom90Pct: x.mom90Pct })),
     nextRotationCheck: 'first run after a Monday daily close (UTC)', dataErrors: errors, realOrders: 0 } };
 }

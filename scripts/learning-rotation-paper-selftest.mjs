@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { assetSignal, stepRotationPaper, ROTATION_UNIVERSE } from '../src/learning/rotation-paper-v01.mjs';
+import { assetSignal, stepRotationPaper as stepAll, ROTATION_UNIVERSE, RETIRED_POLICIES, ACTIVE_POLICIES } from '../src/learning/rotation-paper-v01.mjs';
 
+// Legacy logic of retired policies is still tested with retiredPolicies: {} (all five stepping).
+const stepRotationPaper = a => stepAll({ retiredPolicies: {}, ...a });
 const DAY = 86_400_000, start = Date.UTC(2026, 0, 1);
 // Candles through day k (closed); `f(i)` gives the close of day i.
 const candles = (f, days) => Array.from({ length: days }, (_, i) => ({ t: start + i * DAY, close: f(i) }));
@@ -114,3 +116,35 @@ assert.ok(cash.report.accounts.BTC_TREND.extraVsHoldPct != null);
 const src = ['../src/learning/rotation-paper-v01.mjs', './learning-rotation-paper.mjs'].map(p => fs.readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
 assert.ok(!/api\/v3\/orders|BITSO_.*SECRET|['"]POST['"]|['"]DELETE['"]/.test(src));
 console.log('SHADOW_ROTATION_SELFTEST=' + JSON.stringify({ ok: true, picksLeader: true, mondayOnly: true, btcTrendDaily: true, failClosed: true, idempotentPerDay: true, decisionsGraded30d: true, euphoriaBrake: true, lateJoin: true, fastExitSma50: true, halfSizing: true, realOrders: 0 }));
+
+// Retirement (2026-12-02): ROTATE_TOP1 and BTC_TREND stop stepping, keep frozen state, report under retired.
+{
+  assert.deepEqual(Object.keys(RETIRED_POLICIES), ['ROTATE_TOP1', 'BTC_TREND']);
+  assert.deepEqual([...ACTIVE_POLICIES], ['BTC_TREND_GUARD', 'BTC_FAST_EXIT', 'BTC_TREND_HALF', 'BTC_FAST_HALF']);
+  const fg = { fearGreed: 20, day: new Date(start + 305 * DAY).toISOString() };
+  // Existing live state with all five accounts in CASH.
+  const s0 = stepAll({ retiredPolicies: {}, previous: null, signals: signalsAt(306, { ...M, BTC: down(60000, 0.001) }), lastPx: px(306, M), sentiment: fg, now: at(306) }).state;
+  for (const k of Object.keys(s0.accounts)) assert.equal(s0.accounts[k].asset === 'SOL' || s0.accounts[k].asset === null, true);
+  delete s0.accounts.BTC_FAST_HALF; // the live state predates FAST_HALF
+  s0.accounts.ROTATE_TOP1 = { ...s0.accounts.ROTATE_TOP1, asset: null, units: 0, cashUsd: 2443.83 };
+  // BTC regains its trend: active accounts may switch, retired ones never move.
+  const r = stepAll({ previous: s0, signals: signalsAt(313, M), lastPx: px(313, M), sentiment: { ...fg, day: new Date(start + 312 * DAY).toISOString() }, now: at(313) });
+  assert.deepEqual(Object.keys(r.report.accounts).sort(), ['BTC_FAST_EXIT', 'BTC_FAST_HALF', 'BTC_TREND_GUARD', 'BTC_TREND_HALF']);
+  assert.deepEqual(Object.keys(r.report.retired).sort(), ['BTC_TREND', 'ROTATE_TOP1']);
+  assert.equal(r.report.retired.ROTATE_TOP1.holding, 'CASH'); assert.equal(r.report.retired.ROTATE_TOP1.equityUsd, 2443.83);
+  assert.equal(r.state.accounts.ROTATE_TOP1.trades.length, s0.accounts.ROTATE_TOP1.trades.length, 'retired account never trades');
+  assert.equal(r.state.accounts.BTC_TREND.lastDecisionDay, s0.accounts.BTC_TREND.lastDecisionDay);
+  assert.equal(r.report.retired.BTC_TREND.why, 'dominated_by_fast_exit_and_duplicated_by_guard');
+  const frozenAt = r.state.accounts.BTC_TREND.retired.frozenAt;
+  const r2_ = stepAll({ previous: r.state, signals: signalsAt(314, M), lastPx: px(314, M), sentiment: { ...fg, day: new Date(start + 313 * DAY).toISOString() }, now: at(314) });
+  assert.equal(r2_.state.accounts.BTC_TREND.retired.frozenAt, frozenAt, 'retirement marked once');
+  // New competitions start only the active accounts.
+  const fresh = stepAll({ previous: null, signals: signalsAt(306, M), lastPx: px(306, M), sentiment: fg, now: at(306) });
+  assert.deepEqual(Object.keys(fresh.state.accounts).sort(), ['BTC_FAST_EXIT', 'BTC_FAST_HALF', 'BTC_TREND_GUARD', 'BTC_TREND_HALF']);
+  // FAST_HALF: joins later at the HOLD value; buys only half, and only when above SMA200 AND SMA50.
+  const fh = r.state.accounts.BTC_FAST_HALF, fe = r.state.accounts.BTC_FAST_EXIT;
+  assert.ok(fh.joinedAt, 'joined late with its own start');
+  if (fe.asset === 'BTC') { assert.equal(fh.asset, 'BTC'); assert.ok(Math.abs(fh.cashUsd - fh.startUsd / 2) < 0.01, 'keeps half in cash'); }
+  else assert.equal(fh.asset, null, 'follows FAST_EXIT timing');
+}
+console.log('SHADOW_ROTATION_RETIRE_SELFTEST=' + JSON.stringify({ ok: true }));
