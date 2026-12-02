@@ -39,6 +39,10 @@ function smaAt(arr, i, n) { if (i + 1 < n) return null; let s = 0; for (let k = 
 
 // --- Fixed policy menu (weights decided at close of day i, using data <= i).
 export const POLICIES = {
+  // Declared 2026-12-02 BEFORE running it: FAST_EXIT's entry/exit with HALF's 50% sizing.
+  // Promote to the paper competition only if worst DD <= 40% in all 3 windows (C3) AND
+  // return beats BTC_TREND_HALF in >= 2 of 3 windows. Otherwise it is discarded.
+  BTC_FAST_HALF: { rebalance: 'daily', driftTol: 0.15, fn: ({ assets, above, above50 }) => Object.fromEntries(assets.map(a => [a, a === 'BTC' && above('BTC') && above50('BTC') ? 0.5 : 0])) },
   HOLD_BTC: { rebalance: 'never', fn: ({ assets }) => Object.fromEntries(assets.map(a => [a, a === 'BTC' ? 1 : 0])) },
   HOLD_EQUAL: { rebalance: 'never', fn: ({ assets, live }) => { const l = assets.filter(live); return Object.fromEntries(assets.map(a => [a, l.includes(a) ? 1 / l.length : 0])); } },
   TREND_EQUAL: { rebalance: 'daily', fn: ({ assets, above }) => Object.fromEntries(assets.map(a => [a, above(a) ? 1 / assets.length : 0])) },
