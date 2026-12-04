@@ -117,6 +117,9 @@ jobs:
       - name: Shadow unusual-moves self-test
         run: npm run learning:unusual:selftest
 
+      - name: Shadow owner portfolio (paper copy vs HOLD) self-test
+        run: npm run learning:owner:selftest
+
       - name: Shadow live trade client self-test (locked until go-live)
         run: npm run learning:trade-client:selftest
 
