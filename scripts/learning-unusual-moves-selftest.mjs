@@ -26,6 +26,13 @@ assert.equal(detectUnusual({ asset: 'BTC', candles: series(800, -0.05), now: new
 assert.equal(detectUnusual({ asset: 'BTC', candles: series(100), now: now(100) }).level, 'UNKNOWN');
 assert.equal(detectUnusual({ asset: 'BTC', candles: series(800), now: now(805) }).reason, 'stale_data');
 
+// Absolute floor (2026-12-04): in a high-volatility month a -12% day is not >= 4 sigma, but it is EXTREME.
+{ let p = 100; const rows = [];
+  for (let i = 0; i < 800; i++) { p *= Math.exp(rnd() * 0.05 + (i >= 776 ? -0.0053 : 0)); rows.push({ t: t0 + i * H, close: p, volume: 100 }); }
+  const u = detectUnusual({ asset: 'BTC', candles: rows, now: now(800) });
+  assert.ok(Math.abs(u.z24h) < 4, 'not extreme by z alone'); assert.ok(u.move24hPct <= -10);
+  assert.equal(u.level, 'EXTREME'); assert.ok(u.trigger.includes('abs')); }
+
 // --- Watch postures (owner holdings outside the mandate): same SMA200 rule, informational only.
 {
   const { watchPostures, formatWatch } = await import('../src/learning/watch-postures-v01.mjs');

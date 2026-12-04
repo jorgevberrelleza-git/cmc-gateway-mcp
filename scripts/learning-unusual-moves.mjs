@@ -21,6 +21,7 @@ const flagged = out.filter(x => x.level === 'EXTREME');
 // Watch list (owner holdings outside the mandate): same frozen SMA200 rule, information only.
 const watch = await watchPostures({ assets: (process.env.SHADOW_WATCH_ASSETS || 'AAVE').split(',').map(x => x.trim().toUpperCase()).filter(Boolean), pairs: PAIRS, now });
 console.log('SHADOW_UNUSUAL=' + JSON.stringify({ ok: true, version: UNUSUAL_VERSION, at: now.toISOString(),
+  unusual: out.filter(x => x.level === 'UNUSUAL').map(x => `${x.asset}:UNUSUAL:24h ${x.move24hPct}%:1h ${x.move1hPct}%:z${x.z1h}/${x.z24h}`),
   flagged: flagged.map(x => `${x.asset}:${x.level}:24h ${x.direction}/1h ${x.direction1h}:trigger ${x.trigger}:1h ${x.move1hPct}%/24h ${x.move24hPct}% z${x.z1h}/${x.z24h} vol x${x.volRatio}`),
   assets: out.map(x => ({ asset: x.asset, level: x.level, m1h: x.move1hPct ?? null, m24h: x.move24hPct ?? null, z1h: x.z1h ?? null, z24h: x.z24h ?? null, vol: x.volRatio ?? null })),
   watch: watch.map(w => w.line), errors: [...errors, ...watch.filter(w => w.error).map(w => `watch:${w.asset}:${w.error}`)], affectsPositions: false }));

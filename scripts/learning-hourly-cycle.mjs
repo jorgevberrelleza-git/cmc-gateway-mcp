@@ -362,6 +362,15 @@ if(String(process.env.LEARNING_ROTATION_PAPER_ENABLED||'false').toLowerCase()===
   rotationPaper={attempted:true,ok:run.status===0&&Boolean(line),summary:line?line.slice(0,6000):null,stderr_tail:String(run.stderr||'').trim().slice(-500),real_orders_created:0};
 }
 
+// Owner shadow portfolio (paper copy of the owner's real holdings under Shadow's rules vs her HOLD).
+// Same flag as the paper competition. No orders.
+let ownerShadow=null;
+if(String(process.env.LEARNING_ROTATION_PAPER_ENABLED||'false').toLowerCase()==='true' && collectorOk){
+  const run=spawnSync('npm',['run','learning:owner:shadow'],{encoding:'utf8',env:process.env,timeout:45000,maxBuffer:512*1024});
+  const line=String(run.stdout||'').split(/\r?\n/).find(x=>x.startsWith('SHADOW_OWNER='))||null;
+  ownerShadow={attempted:true,ok:run.status===0&&Boolean(line),summary:line?line.slice(0,4000):null,stderr_tail:String(run.stderr||'').trim().slice(-500),real_orders_created:0};
+}
+
 // Daily evidence-only counterfactual: no trading or queue threshold changes.
 let eventNoiseAudit=null;
 if (String((LEAN?undefined:process.env.LEARNING_EVENT_NOISE_AUDIT) || 'false').toLowerCase()==='true'
@@ -424,6 +433,7 @@ console.log(JSON.stringify({
   executor: executorDryRun,
   unusual_moves: unusualMoves,
   rotation_paper: rotationPaper,
+  owner_shadow: ownerShadow,
   groq_canary: groqCanary,
   execution_enabled: false
 }, null, 2));
@@ -437,7 +447,10 @@ const decisionSummary = ({
   postures: led?.postures?.map(p => `${p.asset}:${p.posture}:${p.distancePct ?? 'na'}%`) || null,
   paperLedger: led ? { action: led.action, equityUsd: led.marks?.equityUsd ?? null, ddPct: led.marks?.drawdownPct ?? null, wouldHalt: led.wouldHalt, dataErrors: led.dataErrors?.length ?? 0 } : (trendLedgerV07 ? { ok: false } : null),
   executor: exe ? { action: exe.action, why: exe.why, wouldSend: exe.wouldSend, mandateUsd: exe.mandate?.valueUsd ?? null, hold: exe.hold ?? null, quoteDevPct: exe.quoteCheck ? Object.fromEntries(Object.entries(exe.quoteCheck).map(([a, v]) => [a, v.devPct])) : null, mandateDdPct: exe.mandate?.drawdownPct ?? null, capUsd: exe.mandate?.capUsd ?? null, sleeves: exe.sleeves, stopped: exe.stopped, dataErrors: exe.dataErrors, unvalued: exe.unvaluedCurrencies, rehearsal: exe.rehearsal ? { journaled: exe.rehearsal.journaled, duplicates: exe.rehearsal.duplicates, errors: exe.rehearsal.errors, payloads: exe.rehearsal.payloads } : null } : (executorDryRun ? { ok: false, error: (String(executorDryRun.stderr_tail || '').match(/^\s*(?:Uncaught )?\w*Error: .*$/m)?.[0]?.trim().slice(0, 200) ?? null), stderr: executorDryRun.stderr_tail?.slice(-300) } : null),
-  unusual: (() => { const u = parseLine(unusualMoves, 'SHADOW_UNUSUAL='); return u ? { extreme: u.flagged, watch: u.watch || [], errors: u.errors?.length || 0 } : null; })(),
+  unusual: (() => { const u = parseLine(unusualMoves, 'SHADOW_UNUSUAL='); return u ? { extreme: u.flagged, unusual: u.unusual || [], watch: u.watch || [], errors: u.errors?.length || 0 } : null; })(),
+  owner: (() => { const o = parseLine(ownerShadow, 'SHADOW_OWNER='); return o ? { started: o.started, since: o.startedAt ?? null, simUsd: o.simUsd ?? null, holdUsd: o.holdUsd ?? null,
+    extraUsd: o.extraUsd ?? null, extraPct: o.extraPct ?? null, actions: o.actions || [], decisions: o.decisions || null, missing: o.missing || [], errors: o.dataErrors?.length || 0, why: o.why ?? null }
+    : (ownerShadow ? { ok: false, stderr: ownerShadow.stderr_tail?.slice(-200) } : null); })(),
   rotation: (() => { const r = parseLine(rotationPaper, 'SHADOW_ROTATION='); return r ? { since: r.startedAt, startUsd: r.startUsd, holdUsd: r.holdMandateUsd,
     accounts: Object.fromEntries(Object.entries(r.accounts || {}).map(([k, v]) => [k, { since: v.since ?? null, holding: v.holding, equityUsd: v.equityUsd, extraVsHoldUsd: v.extraVsHoldUsd, extraVsHoldPct: v.extraVsHoldPct, action: v.action, why: v.why, decisions: v.decisions ? `${v.decisions.hits}/${v.decisions.graded} graded, ${v.decisions.total} total` : null }])),
     retired: Object.keys(r.retired || {}),
