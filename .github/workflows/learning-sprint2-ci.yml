@@ -120,6 +120,9 @@ jobs:
       - name: Shadow owner portfolio (paper copy vs HOLD) self-test
         run: npm run learning:owner:selftest
 
+      - name: Shadow USD mandate (multi-asset executor) self-test
+        run: npm run learning:usd-mandate:selftest
+
       - name: Shadow live trade client self-test (locked until go-live)
         run: npm run learning:trade-client:selftest
 
