@@ -6,7 +6,7 @@
 // Mandate: SHADOW_MANDATE_JSON set by the owner, e.g. {"BTC":0.01249,"ADA":12000}.
 import pg from 'pg';
 import { holdVsMandate, quoteCheck } from '../src/learning/mandate-metrics-v01.mjs';
-import { planMandate, parseMandate, EXECUTOR_BOOKS, EXECUTOR_VERSION, EXECUTOR_STATE_COMPATIBLE } from '../src/learning/executor-v08.mjs';
+import { planMandate, parseMandate, mandateAssets, EXECUTOR_BOOKS, EXECUTOR_VERSION, EXECUTOR_STATE_COMPATIBLE } from '../src/learning/executor-v08.mjs';
 import { makeBitsoReadOnlyClient } from '../src/learning/bitso-readonly-client.mjs';
 import { trendPosture } from '../src/learning/trend-filter-v07.mjs';
 import { ledgerHash, TREND_LEDGER_VERSION } from '../src/learning/trend-ledger-v07.mjs';
@@ -47,7 +47,7 @@ async function bitsoDepth(book) {
   return { bid: sum(bids), ask: sum(asks) };
 }
 const now = new Date(), errors = [], unvalued = [];
-const assets = Object.keys(mandate);
+const assets = mandateAssets(mandate);
 const postures = {}, quotes = {}, refPrices = {}, depthUsd = {};
 for (const a of assets) {
   try { refPrices[a] = await krakenLast(a === 'BTC' ? 'XBT' : a); } catch (e) { errors.push(`${a}:reference:${e.message}`); }
@@ -140,6 +140,6 @@ console.log('SHADOW_EXECUTOR=' + JSON.stringify({ ok: true, saved, duplicate, ve
   wouldSend: (report.orders || []).map(o => ({ book: o.book, side: o.side, major: o.major, notionalUsd: o.notionalUsd, reason: o.reason })),
   mandate: report.mandate || null, sleeves: report.sleeves || null, stopped: report.stopped ?? null,
   rehearsal: report.rehearsal || null,
-  hold: holdVsMandate({ mandate, quotes, mandateUsd: report.mandate?.valueUsd }),
+  hold: holdVsMandate({ mandate: report.holdUnits || mandate, quotes, mandateUsd: report.mandate?.valueUsd }),
   quoteCheck: quoteCheck({ quotes, refPrices }),
   dataErrors: report.dataErrors || [], unvaluedCurrencies: report.unvaluedCurrencies || [], realOrdersSent: 0 }));
